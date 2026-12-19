@@ -2,7 +2,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
-const dataDir = path.join(__dirname, '..', 'data');
+const dataDir = process.env.VERCEL
+  ? '/tmp/data'
+  : path.join(__dirname, '..', 'data');
+
 fs.mkdirSync(dataDir, { recursive: true });
 
 const dbPath = process.env.DATABASE_PATH || path.join(dataDir, 'kos-digital.db');
