@@ -15,19 +15,25 @@
   "categories": ["lifestyle", "productivity", "utilities"],
   "icons": [
     {
-      "src": "/icons/icon-192.png",
+      "src": "/images/logo/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/images/logo/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable-512.png",
+      "src": "/images/logo/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/images/logo/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -39,14 +45,14 @@
       "short_name": "Kamar",
       "description": "Lihat kamar kosong secara real-time",
       "url": "/#kamar",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/images/logo/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "Masuk ke Akun",
       "short_name": "Masuk",
       "description": "Masuk sebagai admin atau penghuni",
       "url": "/login",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/images/logo/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

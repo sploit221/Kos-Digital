@@ -63,6 +63,7 @@ Variabel opsional:
 - `HOST` (default `0.0.0.0`)
 - `TRUST_PROXY=1` jika berjalan di belakang reverse proxy
 - `DATABASE_PATH` untuk lokasi file database lain
+- `SITE_URL` (mis. `https://kosdigital.id`) untuk URL absolut meta `og:image`; jika kosong, URL diturunkan dari request
 
 ## Perintah
 
@@ -80,7 +81,7 @@ npm run icons # buat ulang ikon PNG PWA
 ├── db/                 # skema, koneksi, dan data awal SQLite
 ├── middleware/         # autentikasi, otorisasi, error handler
 ├── public/             # aset statis, PWA, dan JavaScript klien
-│   ├── icons/
+│   ├── images/logo/    # logo SVG, favicon, ikon PWA, dan og-image
 │   ├── css/
 │   ├── js/
 │   ├── manifest.json

@@ -71,11 +71,36 @@ function getRoomTypes() {
     .all();
 }
 
+function getTourAvailability() {
+  try {
+    const rows = db
+      .prepare(
+        `SELECT room_type, COUNT(*) AS total
+         FROM tour_scenes
+         WHERE is_active = 1
+         GROUP BY room_type`
+      )
+      .all();
+    const roomTypes = [];
+    let hasGeneral = false;
+    for (const row of rows) {
+      const rt = row.room_type ? String(row.room_type).trim() : '';
+      if (rt) roomTypes.push(rt);
+      else hasGeneral = true;
+    }
+    return { roomTypes, hasGeneral };
+  } catch {
+    // Tabel tour_scenes mungkin belum ada pada instalasi lama.
+    return { roomTypes: [], hasGeneral: false };
+  }
+}
+
 function getPublicSummary() {
   return {
     rooms: getRoomStats(),
     types: getRoomTypes(),
     settings: getPublicSettings(),
+    tours: getTourAvailability(),
     generated_at: new Date().toISOString(),
   };
 }

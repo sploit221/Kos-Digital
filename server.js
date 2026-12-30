@@ -15,6 +15,7 @@ const format = require('./utils/format');
 const publicRoutes = require('./routes/public');
 const authRoutes = require('./routes/auth');
 const adminRoutes = require('./routes/admin');
+const adminTourRoutes = require('./routes/admin-tour');
 const adminApiRoutes = require('./routes/admin-api');
 const penghuniRoutes = require('./routes/penghuni');
 
@@ -34,8 +35,8 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'", 'https://cdn.tailwindcss.com'],
-        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        scriptSrc: ["'self'", "'unsafe-inline'", 'https://cdn.tailwindcss.com', 'https://cdn.jsdelivr.net'],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://cdn.jsdelivr.net'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
         imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
         connectSrc: ["'self'"],
@@ -85,6 +86,8 @@ app.use((req, res, next) => {
   }
   res.locals.currentPath = req.path;
   res.locals.currentYear = new Date().getFullYear();
+  const host = req.get('host') || `localhost:${PORT}`;
+  res.locals.siteUrl = (process.env.SITE_URL || `${req.protocol}://${host}`).replace(/\/+$/, '');
   next();
 });
 
@@ -96,6 +99,7 @@ Object.assign(app.locals, format, {
 app.use('/', publicRoutes);
 app.use('/', authRoutes);
 app.use('/api/admin', adminApiRoutes);
+app.use('/admin', adminTourRoutes);
 app.use('/admin', adminRoutes);
 app.use('/penghuni', penghuniRoutes);
 

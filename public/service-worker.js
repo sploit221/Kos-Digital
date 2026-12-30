@@ -1,4 +1,4 @@
-const VERSION = 'kos-digital-v1.1.0';
+const VERSION = 'kos-digital-v1.2.0';
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGES_CACHE = `${VERSION}-pages`;
 
@@ -11,9 +11,18 @@ const APP_SHELL = [
   '/js/public.js',
   '/js/admin.js',
   '/js/penghuni.js',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/icon-maskable-512.png'
+  '/favicon.ico',
+  '/apple-touch-icon.png',
+  '/images/logo/favicon.svg',
+  '/images/logo/favicon.ico',
+  '/images/logo/apple-touch-icon.png',
+  '/images/logo/logo-icon.svg',
+  '/images/logo/logo-full.svg',
+  '/images/logo/logo-full-light.svg',
+  '/images/logo/icon-192.png',
+  '/images/logo/icon-512.png',
+  '/images/logo/icon-maskable-192.png',
+  '/images/logo/icon-maskable-512.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -94,7 +103,9 @@ self.addEventListener('fetch', (event) => {
   const isStatic =
     url.pathname.startsWith('/css/') ||
     url.pathname.startsWith('/js/') ||
-    url.pathname.startsWith('/icons/') ||
+    url.pathname.startsWith('/images/logo/') ||
+    url.pathname === '/favicon.ico' ||
+    url.pathname === '/apple-touch-icon.png' ||
     url.pathname === '/manifest.json';
 
   if (isStatic) {

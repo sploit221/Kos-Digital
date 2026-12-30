@@ -1,6 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { db } = require('../db/database');
+const { queryD1 } = require('../db');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const {
   getSettings,
@@ -101,124 +102,146 @@ router.get('/', (req, res) => {
   });
 });
 
-router.get('/rooms', (req, res) => {
-  const rooms = db
-    .prepare(
+// ==================== MANAJEMEN KAMAR (CLOUDFLARE D1) ====================
+
+router.get('/rooms', async (req, res, next) => {
+  try {
+    const rooms = await queryD1(
       `SELECT r.*, u.id AS occupant_id, u.name AS occupant_name
        FROM rooms r
        LEFT JOIN users u ON u.room_id = r.id AND u.is_active = 1 AND u.role = 'penghuni'
        ORDER BY CAST(r.room_number AS INTEGER), r.room_number`
-    )
-    .all();
-  res.render('admin/rooms', {
-    title: 'Manajemen Kamar',
-    pageScript: 'admin.js',
-    active: 'rooms',
-    rooms,
-    stats: getRoomStats(),
-    roomStatuses: ROOM_STATUSES,
-  });
+    );
+
+    const stats = {
+      total: rooms.length,
+      kosong: rooms.filter((r) => String(r.status).toLowerCase() === 'kosong').length,
+      terisi: rooms.filter((r) => String(r.status).toLowerCase() === 'terisi').length,
+      maintenance: rooms.filter((r) => String(r.status).toLowerCase() === 'maintenance').length,
+    };
+
+    res.render('admin/rooms', {
+      title: 'Manajemen Kamar',
+      pageScript: 'admin.js',
+      active: 'rooms',
+      rooms,
+      stats,
+      roomStatuses: ROOM_STATUSES,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
-router.post('/rooms', (req, res) => {
-  const roomNumber = cleanText(req.body.room_number, 12);
-  const roomType = cleanText(req.body.room_type, 40) || 'Standard';
-  const floor = toInt(req.body.floor, 1);
-  const price = toInt(req.body.monthly_price, 0);
-  const status = pick(req.body.status, ['kosong', 'maintenance'], 'kosong');
-  const notes = cleanText(req.body.notes, 300);
-
-  if (!roomNumber) {
-    return redirectWith(res, '/admin/rooms', 'error', 'Nomor kamar wajib diisi.');
-  }
-  if (floor < 1 || floor > 50) {
-    return redirectWith(res, '/admin/rooms', 'error', 'Lantai harus antara 1 dan 50.');
-  }
-  if (price < 0) {
-    return redirectWith(res, '/admin/rooms', 'error', 'Harga sewa tidak boleh negatif.');
-  }
-
+router.post('/rooms', async (req, res, next) => {
   try {
-    db.prepare(
-      `INSERT INTO rooms (room_number, room_type, floor, monthly_price, status, notes)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    ).run(roomNumber, roomType, floor, price, status, notes || null);
+    const roomNumber = cleanText(req.body.room_number, 12);
+    const roomType = cleanText(req.body.room_type, 40) || 'Standard';
+    const floor = toInt(req.body.floor, 1);
+    const price = toInt(req.body.monthly_price, 0);
+    const status = pick(req.body.status, ['kosong', 'maintenance'], 'kosong');
+    const notes = cleanText(req.body.notes, 300);
+
+    if (!roomNumber) {
+      return redirectWith(res, '/admin/rooms', 'error', 'Nomor kamar wajib diisi.');
+    }
+    if (floor < 1 || floor > 50) {
+      return redirectWith(res, '/admin/rooms', 'error', 'Lantai harus antara 1 dan 50.');
+    }
+    if (price < 0) {
+      return redirectWith(res, '/admin/rooms', 'error', 'Harga sewa tidak boleh negatif.');
+    }
+
+    await queryD1(
+      `INSERT INTO rooms (room_number, room_type, price, monthly_price, floor, status, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [roomNumber, roomType, price, price, floor, status, notes || null]
+    );
+
+    return redirectWith(res, '/admin/rooms', 'success', `Kamar ${roomNumber} berhasil ditambahkan.`);
   } catch (error) {
     if (String(error.message).includes('UNIQUE')) {
-      return redirectWith(res, '/admin/rooms', 'error', `Nomor kamar ${roomNumber} sudah terdaftar.`);
+      return redirectWith(res, '/admin/rooms', 'error', 'Nomor kamar sudah terdaftar.');
     }
-    throw error;
+    return next(error);
   }
-  return redirectWith(res, '/admin/rooms', 'success', `Kamar ${roomNumber} berhasil ditambahkan.`);
 });
 
-router.post('/rooms/:id/update', (req, res) => {
-  const id = toInt(req.params.id);
-  const room = db.prepare('SELECT * FROM rooms WHERE id = ?').get(id);
-  if (!room) return redirectWith(res, '/admin/rooms', 'error', 'Kamar tidak ditemukan.');
+router.post('/rooms/:id/update', async (req, res, next) => {
+  try {
+    const id = toInt(req.params.id);
+    const rows = await queryD1('SELECT * FROM rooms WHERE id = ?', [id]);
+    const room = rows[0];
+    if (!room) return redirectWith(res, '/admin/rooms', 'error', 'Kamar tidak ditemukan.');
 
-  const occupant = db
-    .prepare("SELECT id, name FROM users WHERE room_id = ? AND is_active = 1 AND role = 'penghuni'")
-    .get(id);
-  const roomType = cleanText(req.body.room_type, 40) || room.room_type;
-  const floor = toInt(req.body.floor, room.floor);
-  const price = toInt(req.body.monthly_price, room.monthly_price);
-  const status = pick(req.body.status, ROOM_STATUSES, room.status);
-  const notes = cleanText(req.body.notes, 300);
-
-  if (floor < 1 || floor > 50) {
-    return redirectWith(res, '/admin/rooms', 'error', 'Lantai harus antara 1 dan 50.');
-  }
-  if (occupant && status !== 'terisi') {
-    return redirectWith(
-      res,
-      '/admin/rooms',
-      'error',
-      `Kamar ${room.room_number} masih dihuni oleh ${occupant.name}. Proses checkout terlebih dahulu.`
+    const occupants = await queryD1(
+      "SELECT id, name FROM users WHERE room_id = ? AND is_active = 1 AND role = 'penghuni'",
+      [id]
     );
-  }
-  if (!occupant && status === 'terisi') {
-    return redirectWith(
-      res,
-      '/admin/rooms',
-      'error',
-      'Status terisi hanya dapat diatur melalui pendaftaran penghuni.'
+    const occupant = occupants[0];
+
+    const roomType = cleanText(req.body.room_type, 40) || room.room_type;
+    const floor = toInt(req.body.floor, room.floor || 1);
+    const price = toInt(req.body.monthly_price, room.monthly_price || room.price || 0);
+    const status = pick(req.body.status, ROOM_STATUSES, room.status);
+    const notes = cleanText(req.body.notes, 300);
+
+    if (floor < 1 || floor > 50) {
+      return redirectWith(res, '/admin/rooms', 'error', 'Lantai harus antara 1 dan 50.');
+    }
+    if (occupant && status !== 'terisi') {
+      return redirectWith(
+        res,
+        '/admin/rooms',
+        'error',
+        `Kamar ${room.room_number} masih dihuni oleh ${occupant.name}. Proses checkout terlebih dahulu.`
+      );
+    }
+    if (!occupant && status === 'terisi') {
+      return redirectWith(
+        res,
+        '/admin/rooms',
+        'error',
+        'Status terisi hanya dapat diatur melalui pendaftaran penghuni.'
+      );
+    }
+
+    await queryD1(
+      `UPDATE rooms SET room_type = ?, floor = ?, price = ?, monthly_price = ?, status = ?, notes = ?,
+         updated_at = datetime('now', 'localtime')
+       WHERE id = ?`,
+      [roomType, floor, price, price, occupant ? 'terisi' : status, notes || null, id]
     );
+
+    return redirectWith(res, '/admin/rooms', 'success', `Kamar ${room.room_number} berhasil diperbarui.`);
+  } catch (err) {
+    return next(err);
   }
-
-  db.prepare(
-    `UPDATE rooms SET room_type = ?, floor = ?, monthly_price = ?, status = ?, notes = ?,
-       updated_at = datetime('now', 'localtime')
-     WHERE id = ?`
-  ).run(roomType, floor, price, occupant ? 'terisi' : status, notes || null, id);
-
-  return redirectWith(res, '/admin/rooms', 'success', `Kamar ${room.room_number} berhasil diperbarui.`);
 });
 
-router.post('/rooms/:id/delete', (req, res) => {
-  const id = toInt(req.params.id);
-  const room = db.prepare('SELECT * FROM rooms WHERE id = ?').get(id);
-  if (!room) return redirectWith(res, '/admin/rooms', 'error', 'Kamar tidak ditemukan.');
+router.post('/rooms/:id/delete', async (req, res, next) => {
+  try {
+    const id = toInt(req.params.id);
+    const rows = await queryD1('SELECT * FROM rooms WHERE id = ?', [id]);
+    const room = rows[0];
+    if (!room) return redirectWith(res, '/admin/rooms', 'error', 'Kamar tidak ditemukan.');
 
-  const occupant = db
-    .prepare("SELECT id FROM users WHERE room_id = ? AND is_active = 1 AND role = 'penghuni'")
-    .get(id);
-  if (occupant) {
-    return redirectWith(res, '/admin/rooms', 'error', 'Kamar masih dihuni dan tidak dapat dihapus.');
-  }
-  const reports = db.prepare('SELECT COUNT(*) AS total FROM maintenance WHERE room_id = ?').get(id).total;
-  if (reports > 0) {
-    return redirectWith(
-      res,
-      '/admin/rooms',
-      'error',
-      'Kamar memiliki riwayat laporan maintenance. Ubah status saja untuk menjaga riwayat.'
+    const occupants = await queryD1(
+      "SELECT id FROM users WHERE room_id = ? AND is_active = 1 AND role = 'penghuni'",
+      [id]
     );
-  }
+    if (occupants.length > 0) {
+      return redirectWith(res, '/admin/rooms', 'error', 'Kamar masih dihuni dan tidak dapat dihapus.');
+    }
 
-  db.prepare('DELETE FROM rooms WHERE id = ?').run(id);
-  return redirectWith(res, '/admin/rooms', 'success', `Kamar ${room.room_number} berhasil dihapus.`);
+    await queryD1('DELETE FROM rooms WHERE id = ?', [id]);
+    return redirectWith(res, '/admin/rooms', 'success', `Kamar ${room.room_number} berhasil dihapus.`);
+  } catch (err) {
+    return next(err);
+  }
 });
+
+// ==================== END MANAJEMEN KAMAR ====================
 
 router.get('/residents', (req, res) => {
   const q = cleanText(req.query.q, 60);

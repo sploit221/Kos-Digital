@@ -3,16 +3,40 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title><%= title ? title + ' • Kos Digital' : 'Kos Digital' %></title>
-  <meta name="description" content="<%= typeof description !== 'undefined' && description ? description : 'Kos Digital - hunian nyaman, aman, dan terhubung digital.' %>">
+  <%
+    const pageTitle = title ? title + ' • Kos Digital' : 'Kos Digital — Batam Center';
+    const pageDescription = typeof description !== 'undefined' && description
+      ? description
+      : 'Kos Digital - hunian nyaman, aman, dan terhubung digital di Batam Center.';
+    const baseUrl = typeof siteUrl !== 'undefined' && siteUrl ? siteUrl : '';
+    const socialImage = baseUrl + '/images/logo/og-image.png';
+  %>
+  <title><%= pageTitle %></title>
+  <meta name="description" content="<%= pageDescription %>">
   <meta name="theme-color" content="#059669">
   <meta name="application-name" content="Kos Digital">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Kos Digital">
+  <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
-  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="icon" type="image/svg+xml" href="/images/logo/favicon.svg">
+  <link rel="icon" type="image/x-icon" sizes="32x32" href="/images/logo/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/logo/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Kos Digital">
+  <meta property="og:locale" content="id_ID">
+  <meta property="og:title" content="<%= pageTitle %>">
+  <meta property="og:description" content="<%= pageDescription %>">
+  <meta property="og:image" content="<%= socialImage %>">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Logo Kos Digital Batam Center">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="<%= pageTitle %>">
+  <meta name="twitter:description" content="<%= pageDescription %>">
+  <meta name="twitter:image" content="<%= socialImage %>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
