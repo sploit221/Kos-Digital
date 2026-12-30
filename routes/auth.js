@@ -58,7 +58,7 @@ router.post('/login', loginLimiter, async (req, res, next) => {
       });
     }
 
-    const user = db
+    const user = await db
       .prepare('SELECT * FROM users WHERE username = ? AND is_active = 1')
       .get(username);
 

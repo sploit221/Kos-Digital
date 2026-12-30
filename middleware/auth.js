@@ -44,7 +44,7 @@ function clearAuthCookie(res) {
   res.clearCookie(COOKIE_NAME, { ...cookieOptions(), maxAge: undefined });
 }
 
-function findUserById(id) {
+async function findUserById(id) {
   return db
     .prepare(
       `SELECT u.id, u.name, u.username, u.role, u.nik, u.phone, u.origin,
@@ -58,7 +58,7 @@ function findUserById(id) {
     .get(id);
 }
 
-function attachUser(req, res, next) {
+async function attachUser(req, res, next) {
   let token = req.cookies ? req.cookies[COOKIE_NAME] : null;
   const authorization = req.get('authorization');
   if (!token && authorization && authorization.startsWith('Bearer ')) {
@@ -72,7 +72,7 @@ function attachUser(req, res, next) {
 
   try {
     const payload = jwt.verify(token, JWT_SECRET, { issuer: 'kos-digital' });
-    const user = findUserById(payload.sub);
+    const user = await findUserById(payload.sub);
     if (user && user.is_active) {
       req.user = user;
       res.locals.currentUser = user;
