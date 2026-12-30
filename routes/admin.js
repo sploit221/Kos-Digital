@@ -44,62 +44,75 @@ function redirectWith(res, path, type, message) {
   return res.redirect(hash ? `${target}#${hash}` : target);
 }
 
-function currentMonthUnreported() {
-  return db
+async function currentMonthUnreported() {
+  const row = await db
     .prepare(
       `SELECT COUNT(*) AS total FROM users
        WHERE role = 'penghuni' AND reported_to_rt_at IS NULL
          AND strftime('%Y-%m', created_at) = ?`
     )
-    .get(todayMonth()).total;
+    .get(todayMonth());
+  return row ? Number(row.total || 0) : 0;
 }
 
-router.get('/', (req, res) => {
-  const roomStats = getRoomStats();
-  const residentCount = db
-    .prepare("SELECT COUNT(*) AS total FROM users WHERE role = 'penghuni' AND is_active = 1")
-    .get().total;
-  const maintenanceRows = db
-    .prepare("SELECT status, COUNT(*) AS total FROM maintenance GROUP BY status")
-    .all();
-  const maintenance = { pending: 0, diproses: 0, selesai: 0, total: 0 };
-  for (const row of maintenanceRows) {
-    maintenance[row.status] = row.total;
-    maintenance.total += row.total;
+router.get('/', async (req, res, next) => {
+  try {
+    const [
+      roomStats,
+      residentCountRow,
+      maintenanceRows,
+      recentMaintenance,
+      recentResidents,
+      rtPending,
+    ] = await Promise.all([
+      getRoomStats(),
+      db
+        .prepare("SELECT COUNT(*) AS total FROM users WHERE role = 'penghuni' AND is_active = 1")
+        .get(),
+      db.prepare('SELECT status, COUNT(*) AS total FROM maintenance GROUP BY status').all(),
+      db
+        .prepare(
+          `SELECT m.*, u.name AS resident_name, r.room_number
+           FROM maintenance m
+           JOIN users u ON u.id = m.user_id
+           LEFT JOIN rooms r ON r.id = m.room_id
+           ORDER BY m.created_at DESC, m.id DESC LIMIT 6`
+        )
+        .all(),
+      db
+        .prepare(
+          `SELECT u.id, u.name, u.origin, u.created_at, u.reported_to_rt_at, r.room_number
+           FROM users u LEFT JOIN rooms r ON r.id = u.room_id
+           WHERE u.role = 'penghuni'
+           ORDER BY u.created_at DESC, u.id DESC LIMIT 5`
+        )
+        .all(),
+      currentMonthUnreported(),
+    ]);
+
+    const residentCount = residentCountRow ? Number(residentCountRow.total || 0) : 0;
+    const maintenance = { pending: 0, diproses: 0, selesai: 0, total: 0 };
+    for (const row of maintenanceRows || []) {
+      maintenance[row.status] = Number(row.total || 0);
+      maintenance.total += Number(row.total || 0);
+    }
+
+    res.render('admin/dashboard', {
+      title: 'Dashboard Admin',
+      pageScript: 'admin.js',
+      active: 'dashboard',
+      roomStats,
+      residentCount,
+      maintenance,
+      recentMaintenance: recentMaintenance || [],
+      recentResidents: recentResidents || [],
+      occupancy: roomStats.total ? Math.round((roomStats.terisi / roomStats.total) * 100) : 0,
+      rtPending,
+      capacity: roomStats.total,
+    });
+  } catch (err) {
+    next(err);
   }
-
-  const recentMaintenance = db
-    .prepare(
-      `SELECT m.*, u.name AS resident_name, r.room_number
-       FROM maintenance m
-       JOIN users u ON u.id = m.user_id
-       LEFT JOIN rooms r ON r.id = m.room_id
-       ORDER BY m.created_at DESC, m.id DESC LIMIT 6`
-    )
-    .all();
-
-  const recentResidents = db
-    .prepare(
-      `SELECT u.id, u.name, u.origin, u.created_at, u.reported_to_rt_at, r.room_number
-       FROM users u LEFT JOIN rooms r ON r.id = u.room_id
-       WHERE u.role = 'penghuni'
-       ORDER BY u.created_at DESC, u.id DESC LIMIT 5`
-    )
-    .all();
-
-  res.render('admin/dashboard', {
-    title: 'Dashboard Admin',
-    pageScript: 'admin.js',
-    active: 'dashboard',
-    roomStats,
-    residentCount,
-    maintenance,
-    recentMaintenance,
-    recentResidents,
-    occupancy: roomStats.total ? Math.round((roomStats.terisi / roomStats.total) * 100) : 0,
-    rtPending: currentMonthUnreported(),
-    capacity: roomStats.total,
-  });
 });
 
 // ==================== MANAJEMEN KAMAR (CLOUDFLARE D1) ====================
@@ -241,47 +254,49 @@ router.post('/rooms/:id/delete', async (req, res, next) => {
   }
 });
 
-// ==================== END MANAJEMEN KAMAR ====================
+// ==================== DATA PENGHUNI ====================
 
-router.get('/residents', (req, res) => {
-  const q = cleanText(req.query.q, 60);
-  const like = `%${q}%`;
-  const residents = db
-    .prepare(
-      `SELECT u.id, u.name, u.username, u.nik, u.phone, u.origin, u.is_active,
-              u.created_at, u.reported_to_rt_at, r.room_number, r.room_type
-       FROM users u
-       LEFT JOIN rooms r ON r.id = u.room_id
-       WHERE u.role = 'penghuni'
-         AND (? = '' OR u.name LIKE ? OR u.nik LIKE ? OR r.room_number LIKE ?)
-       ORDER BY u.is_active DESC, u.created_at DESC, u.id DESC`
-    )
-    .all(q, like, like, like);
+router.get('/residents', async (req, res, next) => {
+  try {
+    const q = cleanText(req.query.q, 60);
+    const like = `%${q}%`;
+    const [residents, availableRooms, activeRow, inactiveRow, unreportedRow] = await Promise.all([
+      db
+        .prepare(
+          `SELECT u.id, u.name, u.username, u.nik, u.phone, u.origin, u.is_active,
+                  u.created_at, u.reported_to_rt_at, r.room_number, r.room_type
+           FROM users u
+           LEFT JOIN rooms r ON r.id = u.room_id
+           WHERE u.role = 'penghuni'
+             AND (? = '' OR u.name LIKE ? OR u.nik LIKE ? OR r.room_number LIKE ?)
+           ORDER BY u.is_active DESC, u.created_at DESC, u.id DESC`
+        )
+        .all(q, like, like, like),
+      db
+        .prepare("SELECT id, room_number, room_type, monthly_price FROM rooms WHERE status = 'kosong' ORDER BY room_number")
+        .all(),
+      db.prepare("SELECT COUNT(*) AS total FROM users WHERE role = 'penghuni' AND is_active = 1").get(),
+      db.prepare("SELECT COUNT(*) AS total FROM users WHERE role = 'penghuni' AND is_active = 0").get(),
+      db.prepare("SELECT COUNT(*) AS total FROM users WHERE role = 'penghuni' AND reported_to_rt_at IS NULL").get(),
+    ]);
 
-  const availableRooms = db
-    .prepare("SELECT id, room_number, room_type, monthly_price FROM rooms WHERE status = 'kosong' ORDER BY room_number")
-    .all();
-
-  res.render('admin/residents', {
-    title: 'Data Penghuni',
-    pageScript: 'admin.js',
-    active: 'residents',
-    residents,
-    availableRooms,
-    q,
-    stats: {
-      active: db
-        .prepare("SELECT COUNT(*) AS total FROM users WHERE role = 'penghuni' AND is_active = 1")
-        .get().total,
-      inactive: db
-        .prepare("SELECT COUNT(*) AS total FROM users WHERE role = 'penghuni' AND is_active = 0")
-        .get().total,
-      unreported: db
-        .prepare("SELECT COUNT(*) AS total FROM users WHERE role = 'penghuni' AND reported_to_rt_at IS NULL")
-        .get().total,
-    },
-    formatRupiah,
-  });
+    res.render('admin/residents', {
+      title: 'Data Penghuni',
+      pageScript: 'admin.js',
+      active: 'residents',
+      residents: residents || [],
+      availableRooms: availableRooms || [],
+      q,
+      stats: {
+        active: activeRow ? Number(activeRow.total || 0) : 0,
+        inactive: inactiveRow ? Number(inactiveRow.total || 0) : 0,
+        unreported: unreportedRow ? Number(unreportedRow.total || 0) : 0,
+      },
+      formatRupiah,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.post('/residents', async (req, res, next) => {
@@ -310,13 +325,13 @@ router.post('/residents', async (req, res, next) => {
       return redirectWith(res, '/admin/residents', 'error', 'Format nomor telepon tidak valid.');
     }
 
-    const room = db.prepare('SELECT * FROM rooms WHERE id = ?').get(roomId);
+    const room = await db.prepare('SELECT * FROM rooms WHERE id = ?').get(roomId);
     if (!room) return redirectWith(res, '/admin/residents', 'error', 'Kamar tidak ditemukan.');
     if (room.status !== 'kosong') {
       return redirectWith(res, '/admin/residents', 'error', `Kamar ${room.room_number} tidak tersedia.`);
     }
 
-    const exists = db
+    const exists = await db
       .prepare('SELECT id FROM users WHERE username = ? OR nik = ?')
       .get(username, nik);
     if (exists) {
@@ -324,23 +339,15 @@ router.post('/residents', async (req, res, next) => {
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
-    db.exec('BEGIN');
-    try {
-      db.prepare(
+    await db
+      .prepare(
         `INSERT INTO users (name, username, password_hash, role, nik, phone, origin, room_id)
          VALUES (?, ?, ?, 'penghuni', ?, ?, ?, ?)`
-      ).run(name, username, passwordHash, nik, phone || null, origin, roomId);
-      db.prepare(
-        "UPDATE rooms SET status = 'terisi', updated_at = datetime('now', 'localtime') WHERE id = ?"
-      ).run(roomId);
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      if (String(error.message).includes('UNIQUE')) {
-        return redirectWith(res, '/admin/residents', 'error', 'Username atau NIK sudah terdaftar.');
-      }
-      throw error;
-    }
+      )
+      .run(name, username, passwordHash, nik, phone || null, origin, roomId);
+    await db
+      .prepare("UPDATE rooms SET status = 'terisi', updated_at = datetime('now', 'localtime') WHERE id = ?")
+      .run(roomId);
 
     return redirectWith(
       res,
@@ -349,249 +356,298 @@ router.post('/residents', async (req, res, next) => {
       `${name} berhasil terdaftar di kamar ${room.room_number}.`
     );
   } catch (error) {
+    if (String(error.message).includes('UNIQUE')) {
+      return redirectWith(res, '/admin/residents', 'error', 'Username atau NIK sudah terdaftar.');
+    }
     return next(error);
   }
 });
 
-router.post('/residents/:id/checkout', (req, res) => {
-  const id = toInt(req.params.id);
-  const resident = db
-    .prepare("SELECT * FROM users WHERE id = ? AND role = 'penghuni' AND is_active = 1")
-    .get(id);
-  if (!resident) return redirectWith(res, '/admin/residents', 'error', 'Penghuni tidak ditemukan.');
-
-  const roomId = resident.room_id;
-  db.exec('BEGIN');
+router.post('/residents/:id/checkout', async (req, res, next) => {
   try {
-    db.prepare(
-      "UPDATE users SET is_active = 0, room_id = NULL, updated_at = datetime('now', 'localtime') WHERE id = ?"
-    ).run(id);
+    const id = toInt(req.params.id);
+    const resident = await db
+      .prepare("SELECT * FROM users WHERE id = ? AND role = 'penghuni' AND is_active = 1")
+      .get(id);
+    if (!resident) return redirectWith(res, '/admin/residents', 'error', 'Penghuni tidak ditemukan.');
+
+    const roomId = resident.room_id;
+    await db
+      .prepare(
+        "UPDATE users SET is_active = 0, room_id = NULL, updated_at = datetime('now', 'localtime') WHERE id = ?"
+      )
+      .run(id);
     if (roomId) {
-      const remaining = db
+      const remainingRow = await db
         .prepare("SELECT COUNT(*) AS total FROM users WHERE room_id = ? AND is_active = 1")
-        .get(roomId).total;
-      if (remaining === 0) {
-        db.prepare(
-          "UPDATE rooms SET status = 'kosong', updated_at = datetime('now', 'localtime') WHERE id = ?"
-        ).run(roomId);
+        .get(roomId);
+      if (!remainingRow || Number(remainingRow.total || 0) === 0) {
+        await db
+          .prepare("UPDATE rooms SET status = 'kosong', updated_at = datetime('now', 'localtime') WHERE id = ?")
+          .run(roomId);
       }
     }
-    db.exec('COMMIT');
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
+    return redirectWith(res, '/admin/residents', 'success', `${resident.name} telah checkout.`);
+  } catch (err) {
+    return next(err);
   }
-  return redirectWith(res, '/admin/residents', 'success', `${resident.name} telah checkout.`);
 });
 
 router.post('/residents/:id/reset-password', async (req, res, next) => {
   try {
     const id = toInt(req.params.id);
     const password = cleanText(req.body.new_password, 128);
-    const resident = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'penghuni'").get(id);
+    const resident = await db
+      .prepare("SELECT * FROM users WHERE id = ? AND role = 'penghuni'")
+      .get(id);
     if (!resident) return redirectWith(res, '/admin/residents', 'error', 'Penghuni tidak ditemukan.');
     if (password.length < 6) {
       return redirectWith(res, '/admin/residents', 'error', 'Password baru minimal 6 karakter.');
     }
     const hash = await bcrypt.hash(password, 10);
-    db.prepare(
-      "UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE id = ?"
-    ).run(hash, id);
+    await db
+      .prepare(
+        "UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE id = ?"
+      )
+      .run(hash, id);
     return redirectWith(res, '/admin/residents', 'success', `Password ${resident.name} berhasil direset.`);
   } catch (error) {
     return next(error);
   }
 });
 
-router.get('/maintenance', (req, res) => {
-  const status = pick(req.query.status, [...MAINTENANCE_STATUSES, 'all'], 'all');
-  const rows = db
-    .prepare(
-      `SELECT m.*, u.name AS resident_name, u.phone, r.room_number
-       FROM maintenance m
-       JOIN users u ON u.id = m.user_id
-       LEFT JOIN rooms r ON r.id = m.room_id
-       WHERE (? = 'all' OR m.status = ?)
-       ORDER BY
-         CASE m.status WHEN 'pending' THEN 0 WHEN 'diproses' THEN 1 ELSE 2 END,
-         CASE m.priority WHEN 'tinggi' THEN 0 WHEN 'sedang' THEN 1 ELSE 2 END,
-         m.created_at DESC`
-    )
-    .all(status, status);
+// ==================== MAINTENANCE ====================
 
-  const statsRows = db.prepare('SELECT status, COUNT(*) AS total FROM maintenance GROUP BY status').all();
-  const stats = { pending: 0, diproses: 0, selesai: 0, total: 0 };
-  for (const row of statsRows) {
-    stats[row.status] = row.total;
-    stats.total += row.total;
-  }
+router.get('/maintenance', async (req, res, next) => {
+  try {
+    const status = pick(req.query.status, [...MAINTENANCE_STATUSES, 'all'], 'all');
+    const [rows, statsRows] = await Promise.all([
+      db
+        .prepare(
+          `SELECT m.*, u.name AS resident_name, u.phone, r.room_number
+           FROM maintenance m
+           JOIN users u ON u.id = m.user_id
+           LEFT JOIN rooms r ON r.id = m.room_id
+           WHERE (? = 'all' OR m.status = ?)
+           ORDER BY
+             CASE m.status WHEN 'pending' THEN 0 WHEN 'diproses' THEN 1 ELSE 2 END,
+             CASE m.priority WHEN 'tinggi' THEN 0 WHEN 'sedang' THEN 1 ELSE 2 END,
+             m.created_at DESC`
+        )
+        .all(status, status),
+      db.prepare('SELECT status, COUNT(*) AS total FROM maintenance GROUP BY status').all(),
+    ]);
 
-  res.render('admin/maintenance', {
-    title: 'Laporan Maintenance',
-    pageScript: 'admin.js',
-    active: 'maintenance',
-    reports: rows,
-    status,
-    stats,
-  });
-});
+    const stats = { pending: 0, diproses: 0, selesai: 0, total: 0 };
+    for (const row of statsRows || []) {
+      stats[row.status] = Number(row.total || 0);
+      stats.total += Number(row.total || 0);
+    }
 
-router.post('/maintenance/:id/status', (req, res) => {
-  const id = toInt(req.params.id);
-  const report = db.prepare('SELECT * FROM maintenance WHERE id = ?').get(id);
-  if (!report) return redirectWith(res, '/admin/maintenance', 'error', 'Laporan tidak ditemukan.');
-
-  const status = pick(req.body.status, MAINTENANCE_STATUSES, report.status);
-  const adminNote = cleanMultiline(req.body.admin_note, 1000);
-  const backStatus = pick(req.body.back_status, [...MAINTENANCE_STATUSES, 'all'], 'all');
-  const completedAt = status === 'selesai' ? "datetime('now', 'localtime')" : 'NULL';
-
-  db.prepare(
-    `UPDATE maintenance
-     SET status = ?, admin_note = ?, completed_at = ${completedAt},
-         updated_at = datetime('now', 'localtime')
-     WHERE id = ?`
-  ).run(status, adminNote || null, id);
-
-  return redirectWith(
-    res,
-    `/admin/maintenance?status=${backStatus}`,
-    'success',
-    `Status laporan #${id} diperbarui menjadi ${status}.`
-  );
-});
-
-router.get('/settings', (req, res) => {
-  res.render('admin/settings', {
-    title: 'Pengaturan Kos',
-    pageScript: 'admin.js',
-    active: 'settings',
-    settings: getSettings(),
-  });
-});
-
-router.post('/settings', (req, res) => {
-  const section = cleanText(req.body.section, 30);
-  const current = getSettings();
-
-  if (section === 'profile') {
-    setSetting('kos_profile', {
-      name: cleanText(req.body.name, 80) || current.kos_profile.name,
-      tagline: cleanText(req.body.tagline, 160),
-      address: cleanMultiline(req.body.address, 300),
-      phone: cleanText(req.body.phone, 30),
-      whatsapp: cleanText(req.body.whatsapp, 30),
-      manager: cleanText(req.body.manager, 80),
-      description: cleanMultiline(req.body.description, 1200),
+    res.render('admin/maintenance', {
+      title: 'Laporan Maintenance',
+      pageScript: 'admin.js',
+      active: 'maintenance',
+      reports: rows || [],
+      status,
+      stats,
     });
-    return redirectWith(res, '/admin/settings#profil', 'success', 'Profil kos berhasil diperbarui.');
+  } catch (err) {
+    next(err);
   }
+});
 
-  if (section === 'facilities') {
-    const facilities = cleanMultiline(req.body.facilities, 3000)
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .slice(0, 25)
-      .map((line) => {
-        const [name, ...rest] = line.split('|');
-        return { name: cleanText(name, 60), description: cleanText(rest.join('|'), 180) };
-      })
-      .filter((item) => item.name);
-    setSetting('facilities', facilities);
-    return redirectWith(res, '/admin/settings#fasilitas', 'success', 'Daftar fasilitas berhasil diperbarui.');
+router.post('/maintenance/:id/status', async (req, res, next) => {
+  try {
+    const id = toInt(req.params.id);
+    const report = await db.prepare('SELECT * FROM maintenance WHERE id = ?').get(id);
+    if (!report) return redirectWith(res, '/admin/maintenance', 'error', 'Laporan tidak ditemukan.');
+
+    const status = pick(req.body.status, MAINTENANCE_STATUSES, report.status);
+    const adminNote = cleanMultiline(req.body.admin_note, 1000);
+    const backStatus = pick(req.body.back_status, [...MAINTENANCE_STATUSES, 'all'], 'all');
+    const completedAt = status === 'selesai' ? "datetime('now', 'localtime')" : 'NULL';
+
+    await db
+      .prepare(
+        `UPDATE maintenance
+         SET status = ?, admin_note = ?, completed_at = ${completedAt},
+             updated_at = datetime('now', 'localtime')
+         WHERE id = ?`
+      )
+      .run(status, adminNote || null, id);
+
+    return redirectWith(
+      res,
+      `/admin/maintenance?status=${backStatus}`,
+      'success',
+      `Status laporan #${id} diperbarui menjadi ${status}.`
+    );
+  } catch (err) {
+    return next(err);
   }
+});
 
-  if (section === 'locations') {
-    const locations = cleanMultiline(req.body.locations, 6000)
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .slice(0, 25)
-      .map((line) => {
-        const [name, category, ...rest] = line.split('|').map((part) => part.trim());
-        const urlIndex = rest.findIndex((part) => /^https?:\/\//i.test(part));
-        const accessParts = urlIndex >= 0 ? rest.slice(0, urlIndex) : rest;
-        return {
-          name: cleanText(name, 60),
-          category: cleanText(category, 40) || 'Umum',
-          access: cleanText(accessParts.filter(Boolean).join(' - '), 240),
-          maps_url: safeHttpUrl(urlIndex >= 0 ? rest[urlIndex] : '', 600),
-          photo_url: safeHttpUrl(
-            urlIndex >= 0 ? rest.slice(urlIndex + 1).join('|') : '',
-            1200
-          ),
-        };
-      })
-      .filter((item) => item.name);
-    setSetting('locations', locations);
-    return redirectWith(res, '/admin/settings#lokasi', 'success', 'Data akses lokasi berhasil diperbarui.');
-  }
+// ==================== PENGATURAN ====================
 
-  if (section === 'security') {
-    setSetting('security', {
-      cctv_active: req.body.cctv_active === '1',
-      cctv_count: Math.max(0, toInt(req.body.cctv_count, 0)),
-      fingerprint: req.body.fingerprint === '1',
-      gate_hours: cleanText(req.body.gate_hours, 160),
-      patrol: cleanText(req.body.patrol, 200),
-      notes: cleanMultiline(req.body.notes, 600),
+router.get('/settings', async (req, res, next) => {
+  try {
+    const settings = await getSettings();
+    res.render('admin/settings', {
+      title: 'Pengaturan Kos',
+      pageScript: 'admin.js',
+      active: 'settings',
+      settings,
     });
-    return redirectWith(res, '/admin/settings#keamanan', 'success', 'Informasi keamanan berhasil diperbarui.');
+  } catch (err) {
+    next(err);
   }
+});
 
-  if (section === 'rules') {
-    const rules = cleanMultiline(req.body.rules, 4000)
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .slice(0, 30)
-      .map((line) => {
-        const [title, ...rest] = line.split('|');
-        return { title: cleanText(title, 80), description: cleanText(rest.join('|'), 300) };
-      })
-      .filter((item) => item.title);
-    setSetting('rules', rules);
-    setSetting('rules_note', {
-      visitor_hours: cleanText(req.body.visitor_hours, 80),
-      curfew: cleanText(req.body.curfew, 80),
-      late_penalty: cleanText(req.body.late_penalty, 80),
-      damage_penalty: cleanText(req.body.damage_penalty, 120),
+router.post('/settings', async (req, res, next) => {
+  try {
+    const section = cleanText(req.body.section, 30);
+    const current = await getSettings();
+
+    if (section === 'profile') {
+      await setSetting('kos_profile', {
+        name: cleanText(req.body.name, 80) || current.kos_profile.name,
+        tagline: cleanText(req.body.tagline, 160),
+        address: cleanMultiline(req.body.address, 300),
+        phone: cleanText(req.body.phone, 30),
+        whatsapp: cleanText(req.body.whatsapp, 30),
+        manager: cleanText(req.body.manager, 80),
+        description: cleanMultiline(req.body.description, 1200),
+      });
+      return redirectWith(res, '/admin/settings#profil', 'success', 'Profil kos berhasil diperbarui.');
+    }
+
+    if (section === 'facilities') {
+      const facilities = cleanMultiline(req.body.facilities, 3000)
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .slice(0, 25)
+        .map((line) => {
+          const [name, ...rest] = line.split('|');
+          return { name: cleanText(name, 60), description: cleanText(rest.join('|'), 180) };
+        })
+        .filter((item) => item.name);
+      await setSetting('facilities', facilities);
+      return redirectWith(res, '/admin/settings#fasilitas', 'success', 'Daftar fasilitas berhasil diperbarui.');
+    }
+
+    if (section === 'locations') {
+      const locations = cleanMultiline(req.body.locations, 6000)
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .slice(0, 25)
+        .map((line) => {
+          const [name, category, ...rest] = line.split('|').map((part) => part.trim());
+          const urlIndex = rest.findIndex((part) => /^https?:\/\//i.test(part));
+          const accessParts = urlIndex >= 0 ? rest.slice(0, urlIndex) : rest;
+          return {
+            name: cleanText(name, 60),
+            category: cleanText(category, 40) || 'Umum',
+            access: cleanText(accessParts.filter(Boolean).join(' - '), 240),
+            maps_url: safeHttpUrl(urlIndex >= 0 ? rest[urlIndex] : '', 600),
+            photo_url: safeHttpUrl(
+              urlIndex >= 0 ? rest.slice(urlIndex + 1).join('|') : '',
+              1200
+            ),
+          };
+        })
+        .filter((item) => item.name);
+      await setSetting('locations', locations);
+      return redirectWith(res, '/admin/settings#lokasi', 'success', 'Data akses lokasi berhasil diperbarui.');
+    }
+
+    if (section === 'security') {
+      await setSetting('security', {
+        cctv_active: req.body.cctv_active === '1',
+        cctv_count: Math.max(0, toInt(req.body.cctv_count, 0)),
+        fingerprint: req.body.fingerprint === '1',
+        gate_hours: cleanText(req.body.gate_hours, 160),
+        patrol: cleanText(req.body.patrol, 200),
+        notes: cleanMultiline(req.body.notes, 600),
+      });
+      return redirectWith(res, '/admin/settings#keamanan', 'success', 'Informasi keamanan berhasil diperbarui.');
+    }
+
+    if (section === 'rules') {
+      const rules = cleanMultiline(req.body.rules, 4000)
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .slice(0, 30)
+        .map((line) => {
+          const [title, ...rest] = line.split('|');
+          return { title: cleanText(title, 80), description: cleanText(rest.join('|'), 300) };
+        })
+        .filter((item) => item.title);
+      await setSetting('rules', rules);
+      await setSetting('rules_note', {
+        visitor_hours: cleanText(req.body.visitor_hours, 80),
+        curfew: cleanText(req.body.curfew, 80),
+        late_penalty: cleanText(req.body.late_penalty, 80),
+        damage_penalty: cleanText(req.body.damage_penalty, 120),
+      });
+      return redirectWith(res, '/admin/settings#aturan', 'success', 'Peraturan dan tata tertib berhasil diperbarui.');
+    }
+
+    return redirectWith(res, '/admin/settings', 'error', 'Bagian pengaturan tidak dikenal.');
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// ==================== LAPORAN RT ====================
+
+router.get('/reports/rt', async (req, res, next) => {
+  try {
+    const [data, monthOptions, lastReport] = await Promise.all([
+      buildReportData(req.query.month),
+      getResidentYearOptions(),
+      getSetting('rt_last_report', null),
+    ]);
+    res.render('admin/report', {
+      title: 'Laporan Warga ke RT',
+      pageScript: 'admin.js',
+      active: 'report',
+      data,
+      monthOptions,
+      lastReport,
     });
-    return redirectWith(res, '/admin/settings#aturan', 'success', 'Peraturan dan tata tertib berhasil diperbarui.');
+  } catch (err) {
+    next(err);
   }
-
-  return redirectWith(res, '/admin/settings', 'error', 'Bagian pengaturan tidak dikenal.');
 });
 
-router.get('/reports/rt', (req, res) => {
-  const data = buildReportData(req.query.month);
-  res.render('admin/report', {
-    title: 'Laporan Warga ke RT',
-    pageScript: 'admin.js',
-    active: 'report',
-    data,
-    monthOptions: getResidentYearOptions(),
-    lastReport: getSetting('rt_last_report', null),
-  });
+router.get('/reports/rt/print', async (req, res, next) => {
+  try {
+    const data = await buildReportData(req.query.month);
+    res.render('admin/report-print', { title: 'Cetak Laporan Warga', data });
+  } catch (err) {
+    next(err);
+  }
 });
 
-router.get('/reports/rt/print', (req, res) => {
-  const data = buildReportData(req.query.month);
-  res.render('admin/report-print', { title: 'Cetak Laporan Warga', data });
-});
-
-router.get('/reports/rt/download', (req, res) => {
-  const data = buildReportData(req.query.month);
-  const text = buildReportText(data);
-  res.attachment(`laporan-warga-baru-${data.month}.txt`);
-  res.type('text/plain; charset=utf-8');
-  res.send(text);
+router.get('/reports/rt/download', async (req, res, next) => {
+  try {
+    const data = await buildReportData(req.query.month);
+    const text = buildReportText(data);
+    res.attachment(`laporan-warga-baru-${data.month}.txt`);
+    res.type('text/plain; charset=utf-8');
+    res.send(text);
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.get('/reports/rt/pdf', async (req, res, next) => {
   try {
-    const data = buildReportData(req.query.month);
+    const data = await buildReportData(req.query.month);
     const buffer = await buildPdfBuffer(data);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
@@ -607,7 +663,7 @@ router.get('/reports/rt/pdf', async (req, res, next) => {
 
 router.post('/reports/rt/send', async (req, res, next) => {
   try {
-    const data = buildReportData(req.body.month);
+    const data = await buildReportData(req.body.month);
     if (data.total === 0) {
       return res.status(400).json({
         ok: false,
@@ -625,16 +681,11 @@ router.post('/reports/rt/send', async (req, res, next) => {
     await new Promise((resolve) => setTimeout(resolve, 450));
 
     const sentAt = new Date().toISOString();
-    db.exec('BEGIN');
-    try {
-      const update = db.prepare(
-        "UPDATE users SET reported_to_rt_at = datetime('now', 'localtime') WHERE id = ? AND role = 'penghuni'"
-      );
-      for (const resident of data.residents) update.run(resident.id);
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
+    const update = db.prepare(
+      "UPDATE users SET reported_to_rt_at = datetime('now', 'localtime') WHERE id = ? AND role = 'penghuni'"
+    );
+    for (const resident of data.residents) {
+      await update.run(resident.id);
     }
 
     const lastReport = {
@@ -646,7 +697,7 @@ router.post('/reports/rt/send', async (req, res, next) => {
       endpoint: 'mock://rt-batam-center/v1/residents',
       status: 'terkirim',
     };
-    setSetting('rt_last_report', lastReport);
+    await setSetting('rt_last_report', lastReport);
 
     console.log(
       `[MOCK RT API] ${payload.reference} -> ${data.total} warga periode ${data.month} terkirim ke RT.`
