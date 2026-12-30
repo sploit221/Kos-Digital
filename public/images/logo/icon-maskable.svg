@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="kd-mask-title">
+  <title id="kd-mask-title">Kos Digital</title>
+  <defs>
+    <linearGradient id="kd-mg" x1="64" y1="32" x2="464" y2="496" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#10b981"/>
+      <stop offset=".55" stop-color="#059669"/>
+      <stop offset="1" stop-color="#0d9488"/>
+    </linearGradient>
+    <radialGradient id="kd-ms" cx="128" cy="80" r="336" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a7f3d0" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#a7f3d0" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#kd-mg)"/>
+  <rect width="512" height="512" fill="url(#kd-ms)"/>
+  <g transform="translate(19.9 21.9) scale(6.8)">
+    <g fill="none" stroke="#fff" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 17v30"/>
+      <path d="M22.5 32 41 18"/>
+      <path d="M22.5 32 36 42.5"/>
+    </g>
+    <g fill="none" stroke="#fff" stroke-width="2.9" stroke-linecap="round">
+      <path d="M44 39.5a10.5 10.5 0 0 1 0 11"/>
+      <path d="M49 36a17 17 0 0 1 0 18"/>
+    </g>
+  </g>
+</svg>

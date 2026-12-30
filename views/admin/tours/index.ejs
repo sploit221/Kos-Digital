@@ -1,0 +1,100 @@
+<%- include('../../partials/head', { title: 'Tur Virtual 360°', bodyClass: 'bg-slate-100 text-slate-800' }) %>
+<div class="min-h-screen">
+  <%- include('../../partials/admin-sidebar') %>
+  <div class="lg:pl-72">
+    <%- include('../../partials/dash-topbar', { title: 'Tur Virtual 360°', subtitle: 'Kelola scene panorama 360 untuk tiap area kos.' }) %>
+
+    <main class="space-y-6 p-4 sm:p-6 lg:p-8">
+      <%- include('../../partials/flash') %>
+
+      <section class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p class="text-sm font-semibold text-slate-700"><%= scenes.length %> scene terdaftar</p>
+          <p class="text-xs text-slate-500">Gunakan foto panorama equirectangular rasio 2:1 agar tampilan 360 optimal.</p>
+        </div>
+        <a href="/admin/tours/create" class="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-700">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none"><path d="M12 5v14m-7-7h14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+          Tambah Scene
+        </a>
+      </section>
+
+      <% if (scenes.length === 0) { %>
+        <div class="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
+          <p class="text-sm font-semibold text-slate-600">Belum ada scene tur virtual.</p>
+          <p class="mt-1 text-xs text-slate-400">Tambahkan scene pertama agar calon penghuni bisa melihat tur 360°.</p>
+        </div>
+      <% } else { %>
+        <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+              <thead class="bg-slate-50 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th class="px-4 py-3">Scene</th>
+                  <th class="px-4 py-3">Tipe Kamar</th>
+                  <th class="px-4 py-3">Urutan</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <% scenes.forEach((scene) => { %>
+                  <tr class="align-top">
+                    <td class="px-4 py-4">
+                      <div class="flex items-center gap-3">
+                        <img src="<%= scene.image_path %>" alt="<%= scene.title %>" class="h-16 w-28 rounded-lg border border-slate-200 object-cover bg-slate-100" loading="lazy">
+                        <div class="min-w-0">
+                          <p class="font-bold text-slate-900"><%= scene.title %></p>
+                          <p class="text-xs text-slate-500"><%= scene.area %></p>
+                          <p class="mt-1 truncate text-[11px] text-slate-400"><%= scene.image_path %></p>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="px-4 py-4">
+                      <% if (scene.room_type) { %>
+                        <span class="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700"><%= scene.room_type %></span>
+                      <% } else { %>
+                        <span class="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">Semua tipe (umum)</span>
+                      <% } %>
+                    </td>
+                    <td class="px-4 py-4">
+                      <div class="flex items-center gap-2">
+                        <span class="inline-flex h-8 min-w-8 items-center justify-center rounded-lg bg-slate-100 px-2 text-xs font-extrabold text-slate-700"><%= scene.sort_order %></span>
+                        <form action="/admin/tours/<%= scene.id %>/move" method="post" class="inline">
+                          <input type="hidden" name="direction" value="up">
+                          <button type="submit" class="rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50" title="Naikkan urutan">↑</button>
+                        </form>
+                        <form action="/admin/tours/<%= scene.id %>/move" method="post" class="inline">
+                          <input type="hidden" name="direction" value="down">
+                          <button type="submit" class="rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50" title="Turunkan urutan">↓</button>
+                        </form>
+                      </div>
+                    </td>
+                    <td class="px-4 py-4">
+                      <% if (scene.is_active) { %>
+                        <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-600/20"><span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>Aktif</span>
+                      <% } else { %>
+                        <span class="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-600"><span class="h-1.5 w-1.5 rounded-full bg-slate-400"></span>Nonaktif</span>
+                      <% } %>
+                    </td>
+                    <td class="px-4 py-4">
+                      <div class="flex flex-wrap justify-end gap-2">
+                        <a href="/admin/tours/<%= scene.id %>/edit" class="rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-700 hover:bg-slate-50">Ubah</a>
+                        <form action="/admin/tours/<%= scene.id %>/toggle" method="post" class="inline">
+                          <button type="submit" class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-700 hover:bg-amber-100"><%= scene.is_active ? 'Nonaktifkan' : 'Aktifkan' %></button>
+                        </form>
+                        <form action="/admin/tours/<%= scene.id %>/delete" method="post" class="inline" data-confirm="Hapus scene '<%= scene.title %>'? Tindakan ini tidak dapat dibatalkan.">
+                          <button type="submit" class="rounded-lg border border-rose-200 bg-white px-3 py-2 text-[11px] font-bold text-rose-600 hover:bg-rose-50">Hapus</button>
+                        </form>
+                      </div>
+                    </td>
+                  </tr>
+                <% }); %>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      <% } %>
+    </main>
+  </div>
+</div>
+<%- include('../../partials/end') %>

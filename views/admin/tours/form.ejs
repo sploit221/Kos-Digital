@@ -1,0 +1,87 @@
+<%- include('../../partials/head', { title: title, bodyClass: 'bg-slate-100 text-slate-800' }) %>
+<div class="min-h-screen">
+  <%- include('../../partials/admin-sidebar') %>
+  <div class="lg:pl-72">
+    <%- include('../../partials/dash-topbar', { title: title, subtitle: 'Unggah foto panorama equirectangular (rasio 2:1) untuk tur 360°.' }) %>
+
+    <main class="space-y-6 p-4 sm:p-6 lg:p-8">
+      <%- include('../../partials/flash') %>
+
+      <div class="mx-auto max-w-3xl">
+        <a href="/admin/tours" class="inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-brand-700">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none"><path d="M19 12H5m0 0 6-6m-6 6 6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Kembali ke daftar tur
+        </a>
+
+        <section class="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <form action="<%= formAction %>" method="post" enctype="multipart/form-data" class="space-y-5">
+            <div class="grid gap-5 sm:grid-cols-2">
+              <div>
+                <label for="room_type" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Tipe Kamar</label>
+                <select id="room_type" name="room_type" class="w-full rounded-xl border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold focus:border-brand-500 focus:bg-white focus:ring-brand-500">
+                  <option value="" <%= !scene || !scene.room_type ? 'selected' : '' %>>Semua tipe kamar (umum)</option>
+                  <% roomTypes.forEach((rt) => { %>
+                    <option value="<%= rt.room_type %>" <%= scene && scene.room_type === rt.room_type ? 'selected' : '' %>><%= rt.room_type %></option>
+                  <% }); %>
+                  <% if (scene && scene.room_type && !roomTypes.some((rt) => rt.room_type === scene.room_type)) { %>
+                    <option value="<%= scene.room_type %>" selected><%= scene.room_type %></option>
+                  <% } %>
+                </select>
+                <p class="mt-1 text-[11px] text-slate-400">Kosongkan untuk menampilkan scene di semua tipe kamar.</p>
+              </div>
+
+              <div>
+                <label for="area" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Area *</label>
+                <select id="area" name="area" required class="w-full rounded-xl border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold focus:border-brand-500 focus:bg-white focus:ring-brand-500">
+                  <% areas.forEach((area) => { %>
+                    <option value="<%= area %>" <%= scene && scene.area === area ? 'selected' : '' %>><%= area %></option>
+                  <% }); %>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label for="title" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Judul Scene *</label>
+              <input id="title" name="title" required maxlength="120" value="<%= scene ? scene.title : '' %>" placeholder="Contoh: Kamar Tidur Tipe Standard" class="w-full rounded-xl border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold focus:border-brand-500 focus:bg-white focus:ring-brand-500">
+            </div>
+
+            <div class="grid gap-5 sm:grid-cols-2">
+              <div>
+                <label for="sort_order" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Urutan</label>
+                <input id="sort_order" name="sort_order" type="number" min="0" step="1" value="<%= scene ? scene.sort_order : 0 %>" class="w-full rounded-xl border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold focus:border-brand-500 focus:bg-white focus:ring-brand-500">
+                <p class="mt-1 text-[11px] text-slate-400">Angka kecil tampil lebih dulu.</p>
+              </div>
+              <div>
+                <label for="is_active" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Status</label>
+                <select id="is_active" name="is_active" class="w-full rounded-xl border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold focus:border-brand-500 focus:bg-white focus:ring-brand-500">
+                  <option value="1" <%= !scene || scene.is_active ? 'selected' : '' %>>Aktif</option>
+                  <option value="0" <%= scene && !scene.is_active ? 'selected' : '' %>>Nonaktif</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label for="image" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Foto Panorama 360 <%= scene ? '(opsional saat ubah)' : '*' %></label>
+              <% if (scene && scene.image_path) { %>
+                <div class="mb-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                  <img src="<%= scene.image_path %>" alt="Preview <%= scene.title %>" class="h-48 w-full object-cover">
+                  <p class="px-3 py-2 text-[11px] text-slate-500">Foto saat ini: <span class="font-semibold"><%= scene.image_path %></span></p>
+                </div>
+              <% } %>
+              <input id="image" name="image" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" <%= scene ? '' : 'required' %> class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-2 file:text-xs file:font-bold file:text-brand-700 hover:file:bg-brand-100">
+              <p class="mt-2 text-[11px] text-slate-500">Format: JPG/JPEG/PNG. Maksimal 10 MB. Rasio lebar:tinggi sekitar <strong>2:1</strong> (contoh 4096x2048).</p>
+            </div>
+
+            <div class="flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
+              <a href="/admin/tours" class="inline-flex items-center justify-center rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50">Batal</a>
+              <button type="submit" class="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-brand-600/20 transition hover:bg-brand-700">
+                <%= submitLabel %>
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+<%- include('../../partials/end') %>
