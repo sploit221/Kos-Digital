@@ -1,4 +1,3 @@
-const PDFDocument = require('pdfkit');
 const { db } = require('../db/database');
 const { getSetting } = require('./settings');
 const { formatDate, formatMonth, todayMonth } = require('./format');
@@ -112,6 +111,7 @@ function buildRtPayload(data) {
 }
 
 async function buildPdfBuffer(data) {
+  const { default: PDFDocument } = await import('pdfkit');
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 46, bufferPages: true });
     const chunks = [];
