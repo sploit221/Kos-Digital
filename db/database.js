@@ -1,26 +1,67 @@
-const fs = require('node:fs');
-const path = require('node:path');
-const { DatabaseSync } = require('node:sqlite');
+// db/database.js
+const { queryD1 } = require('../db');
 
-const dataDir = process.env.VERCEL
-  ? '/tmp/data'
-  : path.join(__dirname, '..', 'data');
+const db = {
+  get: async (sql, params, callback) => {
+    if (typeof params === 'function') {
+      callback = params;
+      params = [];
+    }
+    try {
+      const results = await queryD1(sql, params || []);
+      if (typeof callback === 'function') callback(null, results[0] || null);
+      return results[0] || null;
+    } catch (err) {
+      if (typeof callback === 'function') callback(err);
+      throw err;
+    }
+  },
 
-fs.mkdirSync(dataDir, { recursive: true });
+  all: async (sql, params, callback) => {
+    if (typeof params === 'function') {
+      callback = params;
+      params = [];
+    }
+    try {
+      const results = await queryD1(sql, params || []);
+      if (typeof callback === 'function') callback(null, results || []);
+      return results || [];
+    } catch (err) {
+      if (typeof callback === 'function') callback(err);
+      throw err;
+    }
+  },
 
-const dbPath = process.env.DATABASE_PATH || path.join(dataDir, 'kos-digital.db');
-const schemaPath = path.join(__dirname, 'schema.sql');
+  run: async (sql, params, callback) => {
+    if (typeof params === 'function') {
+      callback = params;
+      params = [];
+    }
+    try {
+      await queryD1(sql, params || []);
+      if (typeof callback === 'function') callback(null);
+    } catch (err) {
+      if (typeof callback === 'function') callback(err);
+      throw err;
+    }
+  },
 
-const db = new DatabaseSync(dbPath);
+  // Placeholder agar file lama yang masih memanggil db.prepare/exec tidak langsung crash saat boot
+  exec: async (sql) => {
+    return queryD1(sql, []);
+  },
+  prepare: (sql) => ({
+    get: async (...params) => {
+      const rows = await queryD1(sql, params);
+      return rows[0] || null;
+    },
+    all: async (...params) => {
+      return queryD1(sql, params);
+    },
+    run: async (...params) => {
+      return queryD1(sql, params);
+    },
+  }),
+};
 
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
-db.exec('PRAGMA busy_timeout = 5000;');
-
-const schema = fs.readFileSync(schemaPath, 'utf8');
-db.exec(schema);
-
-const { ensureSeed } = require('./seed');
-ensureSeed(db);
-
-module.exports = { db, dbPath };
+module.exports = { db };
