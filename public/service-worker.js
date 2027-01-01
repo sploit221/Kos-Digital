@@ -1,9 +1,8 @@
-const VERSION = 'kos-digital-v1.2.0';
+const VERSION = 'kos-digital-v1.3.0';
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGES_CACHE = `${VERSION}-pages`;
 
 const APP_SHELL = [
-  '/',
   '/offline.html',
   '/manifest.json',
   '/css/styles.css',
@@ -77,6 +76,16 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     if (isPrivatePath(url.pathname)) {
+      if (url.pathname === '/login') {
+        event.respondWith(
+          caches
+            .delete(PAGES_CACHE)
+            .catch(() => null)
+            .then(() => fetch(request))
+            .catch(() => caches.match('/offline.html'))
+        );
+        return;
+      }
       event.respondWith(
         fetch(request).catch(() => caches.match('/offline.html'))
       );
@@ -86,15 +95,22 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok && !response.headers.get('X-Kos-Auth')) {
+          const isAuthenticated = Boolean(response.headers.get('X-Kos-Auth'));
+          const cacheControl = (response.headers.get('Cache-Control') || '').toLowerCase();
+          const noStore = cacheControl.includes('no-store') || cacheControl.includes('private');
+
+          if (response.ok && !isAuthenticated && !noStore && !response.redirected) {
             const copy = response.clone();
             caches.open(PAGES_CACHE).then((cache) => cache.put(request, copy));
+          } else if (isAuthenticated || noStore) {
+            caches.delete(PAGES_CACHE).catch(() => null);
           }
           return response;
         })
         .catch(async () => {
-          const cached = await caches.match(request);
-          return cached || (await caches.match('/')) || (await caches.match('/offline.html'));
+          const pageCache = await caches.open(PAGES_CACHE);
+          const cached = await pageCache.match(request);
+          return cached || (await pageCache.match('/')) || (await caches.match('/offline.html'));
         })
     );
     return;
