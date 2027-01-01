@@ -8,11 +8,62 @@ html {
 
 body {
   font-feature-settings: "ss01" on, "cv11" on;
+  overflow-x: clip;
+}
+
+section[id] {
+  scroll-margin-top: 5.75rem;
 }
 
 ::selection {
   background: #a7f3d0;
   color: #064e3b;
+}
+
+/* Safe area PWA / layar berponi */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Guard responsif wrapper logo navbar */
+.nav-brand-link {
+  max-width: calc(100% - 3.25rem);
+  flex-shrink: 1;
+}
+
+.nav-brand-link img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+@media (max-width: 639px) {
+  .nav-brand-link img {
+    height: 1.95rem;
+  }
+}
+
+.nav-brand-link svg {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+/* Animasi menu seluler saat dibuka */
+@keyframes menuDrop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+#mobileMenu:not(.hidden) {
+  animation: menuDrop 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top center;
 }
 
 .hero-grid {
@@ -46,7 +97,7 @@ summary {
   list-style: none;
 }
 
-/* Scrollbar */
+/* Scrollbar (perbaikan typo '-' -> '*') */
 * {
   scrollbar-width: thin;
   scrollbar-color: #cbd5e1 transparent;
@@ -91,7 +142,7 @@ aside *::-webkit-scrollbar-thumb {
 #toastContainer {
   position: fixed;
   right: 1rem;
-  bottom: 1rem;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
   z-index: 100;
   display: flex;
   flex-direction: column;
@@ -141,7 +192,7 @@ aside *::-webkit-scrollbar-thumb {
 .offline-banner {
   position: fixed;
   left: 50%;
-  bottom: 1rem;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
   z-index: 100;
   transform: translateX(-50%);
   border-radius: 9999px;
@@ -154,6 +205,7 @@ aside *::-webkit-scrollbar-thumb {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
+  white-space: nowrap;
 }
 
 @media print {

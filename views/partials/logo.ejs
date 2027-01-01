@@ -2,12 +2,11 @@
 const isLight = typeof light !== 'undefined' && light;
 const fullLogo = isLight ? '/images/logo/logo-full-light.svg' : '/images/logo/logo-full.svg';
 %>
-<picture class="inline-flex items-center">
-  <source media="(min-width: 640px)" srcset="<%= fullLogo %>">
+<span class="inline-flex shrink-0 items-center">
   <img
-    src="/images/logo/logo-icon.svg"
+    src="<%= fullLogo %>"
     alt="Kos Digital — Batam Center"
-    class="h-10 w-10 sm:h-11 sm:w-auto"
+    class="block h-8 w-auto max-w-[190px] object-contain object-left sm:h-10 sm:max-w-none lg:h-11"
     decoding="async"
   >
-</picture>
+</span>
